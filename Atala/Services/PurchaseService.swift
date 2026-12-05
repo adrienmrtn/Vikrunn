@@ -69,6 +69,8 @@ final class PurchaseService: ObservableObject {
     }
 
     private var started = false
+    /// True while the App Review account is signed in: it has Atala Pro without a purchase.
+    private var demoActive = false
 
     private static let placeholderKey = "atala.placeholder.pro"
     private static let trialKey = "atala.pro.inTrial"
@@ -102,6 +104,9 @@ final class PurchaseService: ObservableObject {
     /// Starts the SDK once, then loads the offers and the subscription state.
     /// `userID` is the account's identifier, nil for a guest.
     func start(userID: String?) {
+        let wasDemo = demoActive
+        demoActive = DemoAccount.matches(userID: userID)
+        if demoActive { isPro = true } else if wasDemo { isPro = false }
         #if canImport(RevenueCat)
         if !started {
             started = true
@@ -121,6 +126,7 @@ final class PurchaseService: ObservableObject {
     func signOut() {
         #if canImport(RevenueCat)
         guard started else { return }
+        demoActive = false
         isPro = false
         isInTrial = false
         UserDefaults.standard.set(false, forKey: Self.trialKey)
@@ -135,8 +141,26 @@ final class PurchaseService: ObservableObject {
         #endif
     }
 
+    /// Debug builds only: `-AtalaSampleOffers` shows example prices instead of the store's, so the
+    /// paywalls can be looked at in the simulator (which has no App Store account).
+    static var usesSampleOffers: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-AtalaSampleOffers")
+        #else
+        return false
+        #endif
+    }
+
     /// Reloads the plans and whether Atala Pro is active.
     func refresh() async {
+        if Self.usesSampleOffers {
+            offers = [
+                .yearly: PurchaseOffer(price: "49,99 €", perMonth: nil, perWeek: nil, trialDays: 3, amount: 49.99),
+                .monthly: PurchaseOffer(price: "9,99 €", perMonth: nil, perWeek: nil, trialDays: nil, amount: 9.99),
+                .gift: PurchaseOffer(price: "24,99 €", perMonth: nil, perWeek: "0,48 €", trialDays: nil, amount: 24.99),
+            ]
+            return
+        }
         #if canImport(RevenueCat)
         guard started else { return }
         if let info = try? await Purchases.shared.customerInfo() {
@@ -158,11 +182,16 @@ final class PurchaseService: ObservableObject {
     /// Buys a plan (the free trial starts when the plan has one and the user is eligible).
     func purchase(_ plan: PurchasePlan) async -> PurchaseOutcome {
         #if canImport(RevenueCat)
-        guard started,
-              let offerings = try? await Purchases.shared.offerings(),
-              let package = Self.package(for: plan, in: offerings) else {
-            return .failed(L("The subscription is not available right now. Please try again in a moment."))
+        let unavailable = L("The subscription is not available right now. Please try again in a moment.")
+        guard started else { return .failed(unavailable) }
+        let offerings: Offerings
+        do {
+            offerings = try await Purchases.shared.offerings()
+        } catch {
+            // The store's own reason, so a configuration problem can be told from a network one.
+            return .failed(unavailable + "\n\n" + error.localizedDescription)
         }
+        guard let package = Self.package(for: plan, in: offerings) else { return .failed(unavailable) }
         do {
             // The scene the App Store sheet must appear in, given to StoreKit explicitly. Without
             // it StoreKit guesses, and on an iPad running this iPhone app in a window the guess
@@ -202,7 +231,7 @@ final class PurchaseService: ObservableObject {
     /// Reads the subscription state from what the store says.
     private func apply(_ info: CustomerInfo) {
         let entitlement = info.entitlements[Self.entitlementID]
-        isPro = entitlement?.isActive == true
+        isPro = entitlement?.isActive == true || demoActive
         isInTrial = isPro && entitlement?.periodType == .trial
         // Kept on the phone: if the store cannot be reached at the next launch, someone in a
         // free trial is still known as such (and gets no reminder).

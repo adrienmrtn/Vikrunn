@@ -26,6 +26,9 @@ enum AuthPresentation {
 struct AuthAppleCredential {
     let idToken: String
     let email: String?
+    /// Only given the first time this Apple Account signs in to Atala (and only if shared).
+    let givenName: String?
+    let familyName: String?
 }
 
 /// Bridges the delegate callbacks of `ASAuthorizationController` to async/await.
@@ -61,7 +64,9 @@ final class AuthAppleCoordinator: NSObject, ASAuthorizationControllerDelegate,
             finish(.failure(AuthError.appleFailed))
             return
         }
-        finish(.success(AuthAppleCredential(idToken: token, email: credential.email)))
+        finish(.success(AuthAppleCredential(idToken: token, email: credential.email,
+                                            givenName: credential.fullName?.givenName,
+                                            familyName: credential.fullName?.familyName)))
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
@@ -117,9 +122,27 @@ extension AuthService {
                                          body: SupabaseClient.encode(payload))
         guard var account = Self.account(fromSession: json) else { throw AuthError.appleFailed }
         if account.email == nil { account.email = credential.email }
+        // Apple gives the name once, the first time: it is kept in the account, so it is never
+        // asked for (Sign in with Apple guidelines), even after a reinstall.
+        let given = credential.givenName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !given.isEmpty {
+            account.givenName = given
+            await saveName(given: given, family: credential.familyName, accessToken: account.accessToken)
+        }
         noteSignedIn()
         rememberProvider(.apple)
         return account
+    }
+
+    /// Keeps the name Apple gave in the account's metadata. Best effort: the sign-in goes on without it.
+    private func saveName(given: String, family: String?, accessToken: String?) async {
+        guard let accessToken else { return }
+        let familyName = family?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var data: [String: Any] = ["given_name": given]
+        data["full_name"] = familyName.isEmpty ? given : given + " " + familyName
+        _ = try? await SupabaseClient.send(path: "/auth/v1/user", method: "PUT",
+                                           body: SupabaseClient.encode(["data": data]),
+                                           accessToken: accessToken, timeout: 10)
     }
 
     /// Google through the Supabase hosted page, in the system web sign-in sheet.

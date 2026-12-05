@@ -548,6 +548,9 @@ struct Account: Codable, Equatable {
     var accessToken: String?
     var refreshToken: String?
     var expiresAt: Date?
+    /// First name given by the sign-in provider (Sign in with Apple, or the account's saved
+    /// profile), so it is never asked again. Nil when the provider gave none.
+    var givenName: String? = nil
 }
 
 // MARK: - Calendar helpers

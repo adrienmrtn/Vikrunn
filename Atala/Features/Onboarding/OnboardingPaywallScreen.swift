@@ -82,6 +82,8 @@ struct PaywallView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var closeShown = false
     @ObservedObject private var purchases = PurchaseService.shared
+    /// Which paywall is shown (A: the yearly plan only; B: yearly and monthly), set remotely.
+    @ObservedObject private var config = RemoteConfig.shared
     @State private var isBuying = false
     @State private var purchaseError: String?
     /// True while the store's plans are being loaded (store builds only).
@@ -94,16 +96,17 @@ struct PaywallView: View {
     private var trialDays: Int? {
         PurchaseService.isPlaceholder ? OnboardingPaywallOffer.trialDays : purchases.offers[.yearly]?.trialDays
     }
-    private var yearlyPerMonth: String {
-        purchases.offers[.yearly]?.perMonth ?? OnboardingPaywallOffer.monthlyPrice
-    }
     private var yearlyPrice: String { purchases.offers[.yearly]?.price ?? OnboardingPaywallOffer.yearlyPrice }
     private var monthPrice: String { purchases.offers[.monthly]?.price ?? OnboardingPaywallOffer.monthPrice }
     private var yearlySaving: Int? {
         purchases.canPurchase ? purchases.savingPercent(of: .yearly) : OnboardingPaywallOffer.yearlySaving
     }
-    /// The monthly plan is offered when the store has it, and always in the placeholder.
-    private var showsMonthly: Bool { !purchases.canPurchase || purchases.offers[.monthly] != nil }
+    /// Paywall B only: the monthly plan, when the store has it (always in the placeholder).
+    private var showsMonthly: Bool {
+        config.paywall == .b && (!purchases.canPurchase || purchases.offers[.monthly] != nil)
+    }
+    /// In a store build, nothing can be bought before the store's own prices are on screen.
+    private var canBuy: Bool { PurchaseService.isPlaceholder || purchases.canPurchase }
     private var startsWithTrial: Bool { plan == .yearly && trialDays != nil }
 
     private var purchaseErrorShown: Binding<Bool> {
@@ -124,7 +127,7 @@ struct PaywallView: View {
             onFinished()
             return
         }
-        guard !isBuying else { return }
+        guard !isBuying, canBuy else { return }
         isBuying = true
         Task { @MainActor in
             let outcome = await purchases.purchase(plan)
@@ -199,6 +202,9 @@ struct PaywallView: View {
         .task {
             await loadOffers()
         }
+        .task {
+            await config.refresh()
+        }
         .onChange(of: showsMonthly) { _, offered in
             // The monthly card can go away once the real offers load: fall back to the yearly plan.
             if !offered { plan = .yearly }
@@ -214,26 +220,37 @@ struct PaywallView: View {
     private func page(height: CGFloat) -> some View {
         let stripScale: CGFloat = ScreenFit.scale(height, reference: 740, minimum: 0.75)
         return VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    OnboardingPhotoStrip(names: AtalaPhotos.strip(for: store.answers.gender),
-                                         tileWidth: 132 * stripScale,
-                                         height: 176 * stripScale)
-                        .padding(.top, 52)
-                    headline
-                        .padding(.horizontal, Theme.screenPadding)
-                        .padding(.top, 22)
-                    featureList
-                        .padding(.horizontal, Theme.screenPadding)
-                        .padding(.top, 20)
-                    offerCard
-                        .padding(.horizontal, Theme.screenPadding)
-                        .padding(.top, 20)
-                        .padding(.bottom, 20)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        OnboardingPhotoStrip(names: AtalaPhotos.strip(for: store.answers.gender),
+                                             tileWidth: 132 * stripScale,
+                                             height: 176 * stripScale)
+                            .padding(.top, 52)
+                        headline
+                            .padding(.horizontal, Theme.screenPadding)
+                            .padding(.top, 22)
+                        featureList
+                            .padding(.horizontal, Theme.screenPadding)
+                            .padding(.top, 20)
+                        offerCard
+                            .padding(.horizontal, Theme.screenPadding)
+                            .padding(.top, 20)
+                            .padding(.bottom, 20)
+                            .id("offer")
+                    }
                 }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                #if DEBUG
+                .task {
+                    // Debug builds only: `-AtalaPaywallScrolled` shows the plans, for screenshots.
+                    guard ProcessInfo.processInfo.arguments.contains("-AtalaPaywallScrolled") else { return }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    proxy.scrollTo("offer", anchor: .bottom)
+                }
+                #endif
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
             callToAction
         }
     }
@@ -305,8 +322,9 @@ struct PaywallView: View {
         }
     }
 
-    /// "3 days free, then €49.99/year", or the price of the monthly plan when it is the one selected.
-    /// Nil until the store's real prices are loaded (store builds never show example prices).
+    /// "3 days free, then €49.99/year", or the price of the monthly plan when it is the one selected:
+    /// always the amount that will be billed. Nil until the store's real prices are loaded (store
+    /// builds never show example prices).
     private var priceLine: String? {
         if !PurchaseService.isPlaceholder && !purchases.canPurchase { return nil }
         if plan == .monthly { return L("%@ a month", monthPrice) }
@@ -322,9 +340,17 @@ struct PaywallView: View {
         return L("Renews automatically. Cancel any time in your App Store settings.")
     }
 
+    /// Loads the store's plans, trying again twice when the store does not answer at once.
     private func loadOffers() async {
         loadingOffers = true
-        await purchases.refresh()
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if Task.isCancelled { break }
+            }
+            await purchases.refresh()
+            if PurchaseService.isPlaceholder || purchases.canPurchase { break }
+        }
         loadingOffers = false
     }
 
@@ -354,22 +380,29 @@ struct PaywallView: View {
         }
     }
 
-    /// Yearly first and selected, monthly under it.
+    /// Paywall A: the yearly plan alone. Paywall B: yearly first and selected, monthly under it.
+    /// Apple asks for the amount that is billed to be the most visible price: each plan shows its
+    /// own price for its own period, in the largest type, and nothing is turned into a price per
+    /// month or per week.
     private var planCards: some View {
         VStack(alignment: .leading, spacing: 10) {
             planCard(.yearly,
                      title: L("Yearly"),
-                     price: L("%@ a month", yearlyPerMonth),
-                     detail: L("%@ billed yearly", yearlyPrice),
+                     price: yearlyPrice,
+                     unit: L(" /year"),
+                     detail: trialDays.map { L("Free for %@ days, then billed once a year", $0) } ?? L("Billed once a year"),
                      badge: trialDays.map { L("%@ DAYS FREE", $0) },
-                     saving: yearlySaving.map { L("Save %@%", $0) })
+                     saving: showsMonthly ? yearlySaving.map { L("Save %@%", $0) } : nil,
+                     selectable: showsMonthly)
             if showsMonthly {
                 planCard(.monthly,
                          title: L("Monthly"),
-                         price: L("%@ a month", monthPrice),
+                         price: monthPrice,
+                         unit: L(" /month"),
                          detail: L("Billed every month, no free trial"),
                          badge: nil,
-                         saving: nil)
+                         saving: nil,
+                         selectable: true)
             }
             // Apple asks for what is charged after a trial, and how to cancel, next to the price.
             Text(trialTerms)
@@ -385,10 +418,12 @@ struct PaywallView: View {
         }
     }
 
-    private func planCard(_ option: PurchasePlan, title: String, price: String, detail: String,
-                          badge: String?, saving: String?) -> some View {
+    /// One plan. With a single plan on the page there is nothing to choose: no selection mark.
+    private func planCard(_ option: PurchasePlan, title: String, price: String, unit: String, detail: String,
+                          badge: String?, saving: String?, selectable: Bool) -> some View {
         let selected = plan == option
         return Button {
+            guard selectable else { return }
             Haptics.select()
             plan = option
         } label: {
@@ -420,15 +455,21 @@ struct PaywallView: View {
                     // Longer languages: the title and the chips shrink a little rather than being cut.
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    Text(price)
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Theme.ink)
+                    // The billed amount: the largest price on the page.
+                    (Text(price).font(.system(size: 26, weight: .bold))
+                        + Text(unit).font(.system(size: 16, weight: .semibold)))
+                        .foregroundColor(Theme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Text(detail)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                SelectionMark(selected: selected)
+                if selectable {
+                    SelectionMark(selected: selected)
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,7 +482,7 @@ struct PaywallView: View {
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selectable && selected ? .isSelected : [])
     }
 
     private var callToAction: some View {
@@ -458,14 +499,15 @@ struct PaywallView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 64)
                 .background(Theme.green, in: Capsule())
+                .opacity(canBuy ? 1 : 0.45)
             }
             .buttonStyle(.plain)
-            .disabled(isBuying)
-            // What the selected plan costs, right under the button.
+            .disabled(isBuying || !canBuy)
+            // What the selected plan bills, right under the button, in dark type.
             if let priceLine {
                 Text(priceLine)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
