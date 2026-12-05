@@ -81,6 +81,19 @@ jobs:
           done
           ls -la shots
 
+      - name: Print the screenshots in the log (small JPEG, base64)
+        # For readers that can fetch the job log but not the artifact.
+        run: |
+          set -euo pipefail
+          mkdir -p small
+          for f in shots/*.png; do
+            name=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 72 --resampleWidth 640 "$f" --out "small/$name.jpg" >/dev/null
+            echo "SHOT-BEGIN $name"
+            base64 -i "small/$name.jpg" | fold -w 3000
+            echo "SHOT-END $name"
+          done
+
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
