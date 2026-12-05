@@ -218,7 +218,8 @@ struct SignInOptionsSheet: View {
                     }
                     // Submit by itself once the typing stops: the code may be longer than 6 digits.
                     .task(id: code) {
-                        guard code.count >= 6 else { return }
+                        // The App Review account's password is longer: it is sent with Confirm.
+                        guard code.count >= 6, !DemoAccount.matches(email: email) else { return }
                         try? await Task.sleep(nanoseconds: 900_000_000)
                         if !Task.isCancelled { verifyCode() }
                     }

@@ -120,7 +120,8 @@ struct OnboardingWelcomeScreen: View {
             case .restored, .needsChoice:
                 break // the root view switches to the app
             case .continued:
-                nav.go(to: .firstName, forward: true, store: store)
+                // After Sign in with Apple the first name is not asked: the questions start after it.
+                nav.go(toFirstShownFrom: .firstName, store: store)
             case .failed(let failure):
                 Haptics.error()
                 signInError = failure.userMessage

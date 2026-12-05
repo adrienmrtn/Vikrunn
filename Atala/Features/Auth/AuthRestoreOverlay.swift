@@ -107,6 +107,14 @@ enum AuthSignInFlow {
             return .continued
         }
         AuthService.shared.noteSignedIn()
-        return await SyncService.completeSignIn(account, store: store, policy: policy)
+        let outcome = await SyncService.completeSignIn(account, store: store, policy: policy)
+        // The name the provider gave fills the first name when none was typed yet: it is not asked.
+        if let given = account.givenName, !given.isEmpty,
+           store.answers.firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            store.answers.firstName = given
+        }
+        // The App Review account opens on a filled plan the first time (see `DemoAccount`).
+        if outcome == .continued, DemoAccount.fillIfEmpty(store: store) { return .restored }
+        return outcome
     }
 }

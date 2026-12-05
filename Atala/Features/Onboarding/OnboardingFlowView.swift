@@ -158,6 +158,10 @@ final class OnboardingNavigator: ObservableObject {
             return store.answers.runDays.count <= 1
         case .signIn:
             return store.account != nil
+        case .firstName:
+            // Sign in with Apple already shares the name (or the user chose not to): it is never
+            // asked again after it. The first name can still be set in the profile.
+            return store.hasRealAccount && AuthService.shared.signedInProvider == .apple
         default:
             return false
         }
@@ -166,6 +170,21 @@ final class OnboardingNavigator: ObservableObject {
     func next(_ store: AppStore) {
         let order = OnboardingStep.order
         var index = step.position + 1
+        while index < order.count {
+            let candidate = order[index]
+            if !isSkipped(candidate, store: store) {
+                go(to: candidate, forward: true, store: store)
+                return
+            }
+            index += 1
+        }
+        store.finishOnboarding()
+    }
+
+    /// Shows `target`, or the first step after it that is not skipped.
+    func go(toFirstShownFrom target: OnboardingStep, store: AppStore) {
+        let order = OnboardingStep.order
+        var index = target.position
         while index < order.count {
             let candidate = order[index]
             if !isSkipped(candidate, store: store) {

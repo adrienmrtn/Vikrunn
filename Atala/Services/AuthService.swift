@@ -67,6 +67,8 @@ final class AuthService: ObservableObject {
     func sendEmailCode(to email: String) async throws {
         let address = Self.normalized(email)
         guard Self.isValidEmail(address) else { throw AuthError.invalidEmail }
+        // The App Review account signs in with its password on the code screen: no e-mail is sent.
+        if DemoAccount.matches(email: address) { return }
         let payload: [String: Any] = ["email": address, "create_user": true]
         _ = try await authRequest(path: "/auth/v1/otp", method: "POST", body: SupabaseClient.encode(payload))
     }
@@ -77,11 +79,19 @@ final class AuthService: ObservableObject {
         guard Self.isValidEmail(address) else { throw AuthError.invalidEmail }
         // The project normally sends 6 digits; accept longer codes in case the setting changes.
         guard (6...10).contains(digits.count) else { throw AuthError.invalidCode }
-        let payload: [String: Any] = ["type": "email", "email": address, "token": digits]
+        let demo = DemoAccount.matches(email: address)
+        // The App Review account: what is typed on the code screen is its password.
+        let payload: [String: Any] = demo
+            ? ["email": address, "password": digits]
+            : ["type": "email", "email": address, "token": digits]
         let response: SupabaseResponse
         do {
-            response = try await SupabaseClient.send(path: "/auth/v1/verify", method: "POST",
-                                                     body: SupabaseClient.encode(payload))
+            response = demo
+                ? try await SupabaseClient.send(path: "/auth/v1/token", method: "POST",
+                                                query: [URLQueryItem(name: "grant_type", value: "password")],
+                                                body: SupabaseClient.encode(payload))
+                : try await SupabaseClient.send(path: "/auth/v1/verify", method: "POST",
+                                                body: SupabaseClient.encode(payload))
         } catch {
             throw Self.map(error)
         }
@@ -321,7 +331,21 @@ final class AuthService: ObservableObject {
               let userID = user["id"] as? String else { return nil }
         return Account(userID: userID, email: user["email"] as? String, isGuest: false,
                        accessToken: token, refreshToken: json["refresh_token"] as? String,
-                       expiresAt: expiry(from: json))
+                       expiresAt: expiry(from: json), givenName: givenName(fromUser: user))
+    }
+
+    /// The first name kept in the account's metadata (saved after Sign in with Apple, or given by Google).
+    static func givenName(fromUser user: [String: Any]) -> String? {
+        guard let metadata = user["user_metadata"] as? [String: Any] else { return nil }
+        for key in ["given_name", "first_name"] {
+            if let name = (metadata[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !name.isEmpty { return name }
+        }
+        for key in ["full_name", "name"] {
+            if let full = (metadata[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let first = full.split(separator: " ").first, !first.isEmpty { return String(first) }
+        }
+        return nil
     }
 
     static func expiry(from json: [String: Any]) -> Date {
