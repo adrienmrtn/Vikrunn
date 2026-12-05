@@ -252,6 +252,9 @@ struct GiftOfferView: View {
                 .layoutPriority(1)
                 Spacer(minLength: 20)
                 offer
+                    // The offer keeps its full height (the billed price never shrinks): the box
+                    // above gives up room instead.
+                    .fixedSize(horizontal: false, vertical: true)
                     .opacity(stage >= 4 ? 1 : 0)
                     .offset(y: stage >= 4 ? 0 : 18)
                 Spacer(minLength: 20)
@@ -336,7 +339,7 @@ struct GiftOfferView: View {
                     .foregroundColor(Color.white.opacity(0.85))
                 if config.gift == .a, let weeklyPrice {
                     Text(L("That's only %@ a week", weeklyPrice))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.forest)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
