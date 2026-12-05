@@ -13,7 +13,7 @@ enum DemoAccount {
     static let userID = "193f785e-b9a1-4ac2-94bb-3f62363c72f4"
 
     static func matches(email address: String) -> Bool {
-        AuthService.normalized(address) == email
+        address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == email
     }
 
     static func matches(userID id: String?) -> Bool {
