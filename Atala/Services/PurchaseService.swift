@@ -155,7 +155,7 @@ final class PurchaseService: ObservableObject {
     func refresh() async {
         if Self.usesSampleOffers {
             offers = [
-                .yearly: PurchaseOffer(price: "49,99 €", perMonth: nil, perWeek: nil, trialDays: 3, amount: 49.99),
+                .yearly: PurchaseOffer(price: "49,99 €", perMonth: "4,17 €", perWeek: nil, trialDays: 3, amount: 49.99),
                 .monthly: PurchaseOffer(price: "9,99 €", perMonth: nil, perWeek: nil, trialDays: nil, amount: 9.99),
                 .gift: PurchaseOffer(price: "24,99 €", perMonth: nil, perWeek: "0,48 €", trialDays: nil, amount: 24.99),
             ]

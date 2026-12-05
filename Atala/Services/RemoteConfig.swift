@@ -2,17 +2,17 @@ import Foundation
 
 /// Which paywall is shown. Set remotely in the Supabase table `app_config`, key `paywall_variant`.
 enum PaywallVariant: String {
-    /// The yearly plan only, at its yearly price.
+    /// Yearly and monthly; the yearly plan shown per month, its yearly price under it.
     case a
-    /// The yearly and the monthly plans side by side. The yearly plan keeps its yearly price.
+    /// Yearly and monthly; each plan shows the amount it bills, in the largest type (App Review).
     case b
 }
 
 /// Which welcome gift is shown. Set remotely in `app_config`, key `gift_variant`.
 enum GiftVariant: String {
-    /// The yearly price first, and what it comes to per week under it, smaller.
+    /// The price per week, large, and the yearly price under it.
     case a
-    /// The yearly price only.
+    /// The yearly price, large (App Review).
     case b
 }
 
@@ -23,7 +23,7 @@ enum GiftVariant: String {
 final class RemoteConfig: ObservableObject {
     static let shared = RemoteConfig()
 
-    static let defaultPaywall: PaywallVariant = .a
+    static let defaultPaywall: PaywallVariant = .b
     static let defaultGift: GiftVariant = .b
 
     @Published private(set) var paywall: PaywallVariant

@@ -82,7 +82,7 @@ struct PaywallView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var closeShown = false
     @ObservedObject private var purchases = PurchaseService.shared
-    /// Which paywall is shown (A: the yearly plan only; B: yearly and monthly), set remotely.
+    /// Which paywall is shown (A: the yearly plan per month; B: the yearly plan per year), set remotely.
     @ObservedObject private var config = RemoteConfig.shared
     @State private var isBuying = false
     @State private var purchaseError: String?
@@ -96,15 +96,17 @@ struct PaywallView: View {
     private var trialDays: Int? {
         PurchaseService.isPlaceholder ? OnboardingPaywallOffer.trialDays : purchases.offers[.yearly]?.trialDays
     }
+    /// Paywall A only: the yearly plan, per month.
+    private var yearlyPerMonth: String {
+        purchases.offers[.yearly]?.perMonth ?? OnboardingPaywallOffer.monthlyPrice
+    }
     private var yearlyPrice: String { purchases.offers[.yearly]?.price ?? OnboardingPaywallOffer.yearlyPrice }
     private var monthPrice: String { purchases.offers[.monthly]?.price ?? OnboardingPaywallOffer.monthPrice }
     private var yearlySaving: Int? {
         purchases.canPurchase ? purchases.savingPercent(of: .yearly) : OnboardingPaywallOffer.yearlySaving
     }
-    /// Paywall B only: the monthly plan, when the store has it (always in the placeholder).
-    private var showsMonthly: Bool {
-        config.paywall == .b && (!purchases.canPurchase || purchases.offers[.monthly] != nil)
-    }
+    /// The monthly plan is offered when the store has it, and always in the placeholder.
+    private var showsMonthly: Bool { !purchases.canPurchase || purchases.offers[.monthly] != nil }
     /// In a store build, nothing can be bought before the store's own prices are on screen.
     private var canBuy: Bool { PurchaseService.isPlaceholder || purchases.canPurchase }
     private var startsWithTrial: Bool { plan == .yearly && trialDays != nil }
@@ -380,29 +382,52 @@ struct PaywallView: View {
         }
     }
 
-    /// Paywall A: the yearly plan alone. Paywall B: yearly first and selected, monthly under it.
-    /// Apple asks for the amount that is billed to be the most visible price: each plan shows its
-    /// own price for its own period, in the largest type, and nothing is turned into a price per
-    /// month or per week.
+    /// Yearly first and selected, monthly under it.
+    /// Paywall A: the yearly plan shown per month, its yearly price under it.
+    /// Paywall B: each plan shows the amount it bills for its own period, in the largest type
+    /// (what Apple asks for); nothing is turned into a price per month.
     private var planCards: some View {
         VStack(alignment: .leading, spacing: 10) {
-            planCard(.yearly,
-                     title: L("Yearly"),
-                     price: yearlyPrice,
-                     unit: L(" /year"),
-                     detail: trialDays.map { L("Free for %@ days, then billed once a year", $0) } ?? L("Billed once a year"),
-                     badge: trialDays.map { L("%@ DAYS FREE", $0) },
-                     saving: showsMonthly ? yearlySaving.map { L("Save %@%", $0) } : nil,
-                     selectable: showsMonthly)
-            if showsMonthly {
-                planCard(.monthly,
-                         title: L("Monthly"),
-                         price: monthPrice,
-                         unit: L(" /month"),
-                         detail: L("Billed every month, no free trial"),
-                         badge: nil,
-                         saving: nil,
-                         selectable: true)
+            if config.paywall == .a {
+                planCard(.yearly,
+                         title: L("Yearly"),
+                         price: L("%@ a month", yearlyPerMonth),
+                         unit: "",
+                         detail: L("%@ billed yearly", yearlyPrice),
+                         badge: trialDays.map { L("%@ DAYS FREE", $0) },
+                         saving: yearlySaving.map { L("Save %@%", $0) },
+                         selectable: showsMonthly,
+                         priceSize: 20)
+                if showsMonthly {
+                    planCard(.monthly,
+                             title: L("Monthly"),
+                             price: L("%@ a month", monthPrice),
+                             unit: "",
+                             detail: L("Billed every month, no free trial"),
+                             badge: nil,
+                             saving: nil,
+                             selectable: true,
+                             priceSize: 20)
+                }
+            } else {
+                planCard(.yearly,
+                         title: L("Yearly"),
+                         price: yearlyPrice,
+                         unit: L(" /year"),
+                         detail: trialDays.map { L("Free for %@ days, then billed once a year", $0) } ?? L("Billed once a year"),
+                         badge: trialDays.map { L("%@ DAYS FREE", $0) },
+                         saving: showsMonthly ? yearlySaving.map { L("Save %@%", $0) } : nil,
+                         selectable: showsMonthly)
+                if showsMonthly {
+                    planCard(.monthly,
+                             title: L("Monthly"),
+                             price: monthPrice,
+                             unit: L(" /month"),
+                             detail: L("Billed every month, no free trial"),
+                             badge: nil,
+                             saving: nil,
+                             selectable: true)
+                }
             }
             // Apple asks for what is charged after a trial, and how to cancel, next to the price.
             Text(trialTerms)
@@ -420,7 +445,8 @@ struct PaywallView: View {
 
     /// One plan. With a single plan on the page there is nothing to choose: no selection mark.
     private func planCard(_ option: PurchasePlan, title: String, price: String, unit: String, detail: String,
-                          badge: String?, saving: String?, selectable: Bool) -> some View {
+                          badge: String?, saving: String?, selectable: Bool,
+                          priceSize: CGFloat = 26) -> some View {
         let selected = plan == option
         return Button {
             guard selectable else { return }
@@ -455,8 +481,8 @@ struct PaywallView: View {
                     // Longer languages: the title and the chips shrink a little rather than being cut.
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    // The billed amount: the largest price on the page.
-                    (Text(price).font(.system(size: 26, weight: .bold))
+                    // Paywall B: the billed amount, the largest price on the page.
+                    (Text(price).font(.system(size: priceSize, weight: .bold))
                         + Text(unit).font(.system(size: 16, weight: .semibold)))
                         .foregroundColor(Theme.ink)
                         .lineLimit(1)
@@ -503,11 +529,12 @@ struct PaywallView: View {
             }
             .buttonStyle(.plain)
             .disabled(isBuying || !canBuy)
-            // What the selected plan bills, right under the button, in dark type.
+            // What the selected plan bills, right under the button (paywall B: in dark type).
             if let priceLine {
                 Text(priceLine)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .font(.system(size: config.paywall == .b ? 14 : 12,
+                                  weight: config.paywall == .b ? .semibold : .regular))
+                    .foregroundStyle(config.paywall == .b ? Theme.ink : Theme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }

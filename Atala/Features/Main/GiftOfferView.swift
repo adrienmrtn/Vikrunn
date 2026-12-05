@@ -191,7 +191,7 @@ struct GiftOfferView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var purchases = PurchaseService.shared
-    /// Gift A adds the price per week under the yearly price; gift B shows the yearly price only.
+    /// Gift A: the price per week, large. Gift B: the yearly price, large (what Apple asks for).
     @ObservedObject private var config = RemoteConfig.shared
 
     /// 0 nothing, 1 the box is there, 2 it shakes, 3 it has opened, 4 the offer and the buttons.
@@ -201,7 +201,8 @@ struct GiftOfferView: View {
 
     // Store values when the gift is loaded, the placeholder ones otherwise.
     private var gift: PurchaseOffer? { purchases.offers[.gift] }
-    /// Gift A only. Nil when the store cannot work it out: an example price is never mixed with real ones.
+    /// Gift A only. Nil when the store cannot work it out (gift B is shown then): an example price
+    /// is never mixed with real ones.
     private var weeklyPrice: String? { gift == nil ? OnboardingPaywallOffer.giftWeeklyPrice : gift?.perWeek }
     private var yearlyPrice: String { gift?.price ?? OnboardingPaywallOffer.giftYearlyPrice }
     private var fullPrice: String { purchases.offers[.yearly]?.price ?? OnboardingPaywallOffer.yearlyPrice }
@@ -322,29 +323,32 @@ struct GiftOfferView: View {
                     .padding(.vertical, 7)
                     .background(Theme.yellow, in: Capsule())
             }
-            // Apple asks for the amount that is billed to be the most visible price: the yearly
-            // price is the large one in both versions, and the price per week (gift A) stays
-            // smaller and under it.
             VStack(spacing: 4) {
                 Text(L("All of Atala Pro for only"))
                     .font(.system(size: 17))
                     .foregroundStyle(Theme.greenOnDark)
-                (Text(yearlyPrice).font(.system(size: 46, weight: .bold))
-                    + Text(L(" /year")).font(.system(size: 20, weight: .semibold)))
-                    .foregroundColor(Color.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                (Text(L("Instead of ")) + Text(fullPrice).strikethrough() + Text(L(" /year")))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.85))
                 if config.gift == .a, let weeklyPrice {
-                    Text(L("That's only %@ a week", weeklyPrice))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.forest)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(Theme.yellowTint, in: Capsule())
-                        .padding(.top, 6)
+                    // Gift A: the price per week, large, and the yearly price under it.
+                    (Text(weeklyPrice).font(.system(size: 46, weight: .bold))
+                        + Text(L(" /week")).font(.system(size: 20, weight: .semibold)))
+                        .foregroundColor(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    (Text(L("Billed %@ a year, instead of ", yearlyPrice))
+                        + Text(fullPrice).strikethrough()
+                        + Text("."))
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(Color.white)
+                } else {
+                    // Gift B: the billed amount is the largest price (what Apple asks for).
+                    (Text(yearlyPrice).font(.system(size: 46, weight: .bold))
+                        + Text(L(" /year")).font(.system(size: 20, weight: .semibold)))
+                        .foregroundColor(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    (Text(L("Instead of ")) + Text(fullPrice).strikethrough() + Text(L(" /year")))
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(Color.white.opacity(0.85))
                 }
             }
             .multilineTextAlignment(.center)
