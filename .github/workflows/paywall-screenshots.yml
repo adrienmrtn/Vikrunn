@@ -1,15 +1,10 @@
 name: Paywall screenshots
 
 # Captures the paywalls (A and B) and the welcome gift (A and B) in the iPhone simulator, from a
-# debug build with example prices, in French and in English. Started by hand (Actions > Paywall
-# screenshots > Run workflow) or by a push that changes this file or the paywall screens.
+# debug build with example prices, in French and in English. Started by hand only (Actions >
+# Paywall screenshots > Run workflow).
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - ".github/workflows/paywall-screenshots.yml"
-      - "Atala/Features/Onboarding/OnboardingPaywallScreen.swift"
-      - "Atala/Features/Main/GiftOfferView.swift"
 
 permissions:
   contents: read

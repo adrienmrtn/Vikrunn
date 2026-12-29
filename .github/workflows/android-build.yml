@@ -1,12 +1,7 @@
 name: Android build
 
-# Compiles the Android app on every push that touches it and keeps an installable APK.
+# Compiles the Android app and keeps an installable APK. Started by hand only.
 on:
-  push:
-    paths:
-      - "android/**"
-      - "Atala/Resources/**"
-      - ".github/workflows/android-build.yml"
   workflow_dispatch:
 
 permissions:

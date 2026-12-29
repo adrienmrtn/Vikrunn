@@ -17,8 +17,8 @@ export ANDROID_HOME=/opt/android-sdk   # or write sdk.dir in local.properties
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-CI: `.github/workflows/android-build.yml` builds the debug APK on every push touching `android/**`
-or `Atala/Resources/**` and keeps it 14 days as the `atala-debug-apk` artifact. Release builds are
+CI: `.github/workflows/android-build.yml` builds the debug APK when started by hand
+(Actions > Android build > Run workflow) and keeps it 14 days as the `atala-debug-apk` artifact. Release builds are
 signed when `ATALA_KEYSTORE_PATH`, `ATALA_KEYSTORE_PASSWORD`, `ATALA_KEY_ALIAS` and
 `ATALA_KEY_PASSWORD` are set; `ATALA_VERSION_CODE` sets the version code.
 

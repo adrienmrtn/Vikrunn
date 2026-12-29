@@ -1,15 +1,8 @@
 name: iOS build
 
-# Compiles the app on every push that touches it. Sending main to TestFlight from here is
-# started by hand: Actions > iOS build > Run workflow.
+# Compiles the app and, from main, sends it to TestFlight.
+# Started by hand only: Actions > iOS build > Run workflow.
 on:
-  push:
-    paths:
-      - "Atala/**"
-      - "Atala.xcodeproj/**"
-      - "Config/**"
-      - "ci/**"
-      - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
 permissions:
